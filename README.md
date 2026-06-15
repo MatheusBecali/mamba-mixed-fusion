@@ -1,8 +1,9 @@
-# Project Title
-
+# An Approach with Visual and Tabular Mamba to Multimodal Medical Data Using Mixed Fusion
 Official implementation of the paper:
 
 > **"An Approach with Visual and Tabular Mamba to Multimodal Medical Data Using Mixed Fusion"**
+
+For Bracis submission number 24438
 
 ## Description
 
