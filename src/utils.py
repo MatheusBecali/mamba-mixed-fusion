@@ -10,10 +10,11 @@ Email: matheusbecali@gmail.com,
 
 import os
 import csv
+import argparse
 import numpy as np
+
 from sklearn.metrics import roc_auc_score
 
-import argparse
 
 
 def compute_auc(labels, probs):
@@ -76,7 +77,7 @@ def parse_args():
 
 
 def features_setting(dataset_name="padufes"):
-    """Define as features do dataset."""
+    """Define the dataset features."""
     dict_ = {}
 
     if dataset_name == "padufes":

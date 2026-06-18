@@ -9,24 +9,24 @@ Email: matheusbecali@gmail.com,
 """
 
 import os
+import optuna
 import numpy as np
 import pandas as pd
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.optim as optim
-import optuna
+from torch.utils.data import DataLoader
+
+from tqdm import tqdm
+from sklearn.metrics import balanced_accuracy_score
 
 from deeptab.base_models import Mambular
 from deeptab.base_models import MambAttention
 from deeptab.configs import DefaultMambularConfig
 from deeptab.configs import DefaultMambAttentionConfig
 
-from sklearn.metrics import balanced_accuracy_score
-
-from sklearn.model_selection import StratifiedKFold
-from torch.utils.data import DataLoader
-from tqdm import tqdm
 from utils import features_setting, save_results_to_csv, parse_args
 from training import TabularDataset, collate_fn, data_parallel_model, evaluate
 
@@ -56,9 +56,9 @@ def get_labels_frequency (data_csv, col_target, col_single_id, verbose=False):
 def objective(trial, df_train, df_test, categorical_features, numerical_features, target, 
               k_folds, seed, num_epochs, patience, batch_size, checkpoint_dir, model_type):
     """
-    Função objetivo do Optuna para tuning de hiperparâmetros.
+    Optuna objective function for hyperparameter tuning.
     """
-    # Sugestão de hiperparâmetros
+    # Hyperparameter suggestions.
     lr = trial.suggest_float("lr", 1e-5, 1e-2, log=True)
     d_model = trial.suggest_int("d_model", 32, 256, step=8)
     n_layers = trial.suggest_int("n_layers", 2, 10)
@@ -71,7 +71,7 @@ def objective(trial, df_train, df_test, categorical_features, numerical_features
     # kf = StratifiedKFold(n_splits=k_folds, shuffle=True, random_state=seed)
 
     fold_baccs = []
-    global_step = 0  # Contador global para steps únicos
+    global_step = 0  # Global counter for unique steps.
 
     # for fold, (train_idx, valid_idx) in enumerate(kf.split(X_cv, y_cv)):
     for fold in range(0, k_folds):
@@ -101,7 +101,7 @@ def objective(trial, df_train, df_test, categorical_features, numerical_features
 
         NUM_CLASSES = y_cv.nunique()
 
-        # Configurar modelo com hiperparâmetros do trial
+        # Configure the model with the trial hyperparameters.
         if model_type == "mambular":
             config = DefaultMambularConfig(
                 d_model=d_model,
@@ -162,7 +162,7 @@ def objective(trial, df_train, df_test, categorical_features, numerical_features
                 all_probs.extend(probs.detach().cpu().numpy())
                 pbar.set_postfix({"loss": f"{loss.item():.4f}"})
 
-            train_bacc = balanced_accuracy_score(all_labels, all_preds)
+            # train_bacc = balanced_accuracy_score(all_labels, all_preds)
             val_loss, val_acc, val_bacc, val_recall, val_precision, val_f1, val_auc = evaluate(
                 model, val_loader, criterion, device, desc=f"Trial {trial.number} | Fold {fold + 1} | Val"
             )
@@ -175,17 +175,17 @@ def objective(trial, df_train, df_test, categorical_features, numerical_features
                 if epochs_no_improve >= patience:
                     break
 
-            # Pruning: parar trials não promissores
+            # Pruning: stop unpromising trials.
             trial.report(val_bacc, global_step)
             global_step += 1
 
-            # Verificar se deve prunar
+            # Check whether the trial should be pruned.
             if trial.should_prune():
                 raise optuna.TrialPruned()
 
         fold_baccs.append(best_val_bacc)
 
-    # Retornar média de BACC nos folds
+    # Return the mean BACC across folds.
     return np.mean(fold_baccs)
 
 
@@ -222,17 +222,17 @@ def main(
     os.makedirs(results_dir, exist_ok=True)
 
     print(f"\n{'=' * 100}")
-    print(f"Iniciando Otimização de Hiperparâmetros com Optuna")
+    print("Iniciando Otimização de Hiperparâmetros com Optuna")
     print(f"{'=' * 100}\n")
 
-    # Criar estudo do Optuna
+    # Create the Optuna study.
     study = optuna.create_study(
         direction="maximize",
         pruner=optuna.pruners.MedianPruner(n_startup_trials=5, n_warmup_steps=10),
         study_name=f"{dataset_name}_mambular_optimization"
     )
 
-    # Executar otimização
+    # Run optimization.
     study.optimize(
         lambda trial: objective(
             trial, df_train, df_test, categorical_features, numerical_features, target,
@@ -253,18 +253,18 @@ def main(
     print(f"  d_conv: {study.best_params['d_conv']}")
     print(f"\nMelhor BACC médio: {study.best_value:.4f}")
 
-    # Salvar resultados da otimização
+    # Save the optimization results.
     optuna_results_df = study.trials_dataframe()
     optuna_results_df.to_csv(f"./results/optuna/{dataset_name}_{model_type}_optuna_trials.csv", index=False)
     print(f"\nResultados do Optuna salvos em ./results/{dataset_name}_{model_type}_optuna_trials.csv")
 
-    # Salvar apenas os melhores hiperparâmetros em CSV dedicado
+    # Save only the best hyperparameters in a dedicated CSV.
     best_params_df = pd.DataFrame([study.best_params])
     best_params_path = f"./results/optuna/{dataset_name}_{model_name}_{model_type}_best_params.csv"
     best_params_df.to_csv(best_params_path, index=False)
     print(f"Melhores hiperparâmetros salvos em {best_params_path}")
 
-    # Treinar modelo final com melhores hiperparâmetros
+    # Train the final model with the best hyperparameters.
     print(f"\n{'=' * 100}")
     print("Treinando modelo final com melhores hiperparâmetros...")
     print(f"{'=' * 100}\n")
@@ -273,7 +273,7 @@ def main(
     best_d_model = study.best_params['d_model']
     best_n_layers = study.best_params['n_layers']
     best_d_conv = study.best_params['d_conv']
-    best_n_attention_layers = study.best_params.get('n_attention_layers', 1)  # Padrão para 1 se não encontrado
+    best_n_attention_layers = study.best_params.get('n_attention_layers', 1)  # Default to 1 if not found.
 
     test_loss = []
     accuracy = []
@@ -347,7 +347,7 @@ def main(
         model, device = data_parallel_model(model)
 
         best_val_bacc = 0
-        best_epoch = 0
+        # best_epoch = 0
         epochs_no_improve = 0
 
         for epoch in range(num_epochs):
@@ -391,7 +391,7 @@ def main(
 
             if val_bacc > best_val_bacc:
                 best_val_bacc = val_bacc
-                best_epoch = epoch + 1
+                # best_epoch = epoch + 1
                 epochs_no_improve = 0
                 torch.save(model.state_dict(), os.path.join(checkpoint_dir, f"{dataset_name}_best_model_fold{fold + 1}.pth"))
             else:
@@ -401,7 +401,7 @@ def main(
                     print(f"Early stopping: {patience} épocas sem melhoria na BACC de validação")
                     break
 
-        # Teste final com o melhor modelo do fold
+        # Final test with the best model from the fold.
         test_dataset = TabularDataset(X_test, y_test, numerical_features, categorical_features)
         test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, collate_fn=collate_fn)
         model.load_state_dict(torch.load(os.path.join(checkpoint_dir, f"{dataset_name}_best_model_fold{fold + 1}.pth")))
@@ -443,7 +443,7 @@ def main(
         fold_header = list(fold_results_data.keys())
         save_results_to_csv(fold_csv_filename, fold_results_data, fold_header)
 
-    # Salvar resultados gerais
+    # Save the overall results.
     general_csv_filename = f'./results/{dataset_name}_results.csv'
     general_results_data = {
         'Dataset': dataset_name,

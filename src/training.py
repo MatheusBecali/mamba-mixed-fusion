@@ -9,23 +9,15 @@ Email: matheusbecali@gmail.com,
 """
 
 import torch
-from torch import nn
 import pandas as pd
 
+from torch import nn
 import torch.nn.functional as F
 
-from sklearn.metrics import (
-    accuracy_score,
-    balanced_accuracy_score,
-    f1_score,
-    precision_score,
-    recall_score,
-)
-
 from tqdm import tqdm
-
 from torch.utils.data import Dataset
-
+from sklearn.metrics import (accuracy_score, balanced_accuracy_score, f1_score, precision_score,
+                             recall_score)
 
 from utils import compute_auc
 
